@@ -19,7 +19,6 @@ if (window.location.hostname === "kit-tasks.firebaseapp.com") {
 }
 
 const updateSW = registerSW({
-  immediate: true,
   onNeedRefresh() {
     if (window.confirm("A new version of Kit is available. Update now?")) {
       void updateSW();
