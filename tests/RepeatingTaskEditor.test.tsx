@@ -24,6 +24,46 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it.each([
+  ["title", "Rent "],
+  ["details", "Changed details"],
+  ["nextDate", ""],
+  ["interval", ""],
+  ["intervalUnit", "Weeks"],
+])("ignores Escape after changing %s and allows it after reverting", (name, changedValue) => {
+  const onBack = vi.fn();
+  const showNotice = vi.fn();
+  dispose = render(() => <RepeatingTaskEditor
+    repeatingTaskId="rent"
+    userData={{ tasks: {}, repeatingTasks: { rent: {
+      title: "Rent", details: "Pay landlord",
+      schedule: {
+        nextDate: decodeTaskDate("2026-01-31"), interval: 1, intervalUnit: "Months", anchorDate: decodeTaskDate("2026-01-31"),
+      },
+      scheduleEditedAt: Timestamp.now(),
+    } } }}
+    session={{ status: "SignedIn", user: { userId: "alice", photoUrl: null } }}
+    showNotice={showNotice}
+    onBack={onBack}
+  />, document.body);
+  const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${name}"]`)!;
+  const initialValue = field.value;
+  const changeEvent = name === "intervalUnit" ? "change" : "input";
+  field.value = changedValue!;
+  field.dispatchEvent(new Event(changeEvent, { bubbles: true }));
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(onBack).not.toHaveBeenCalled();
+
+  field.value = initialValue;
+  field.dispatchEvent(new Event(changeEvent, { bubbles: true }));
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(onBack).toHaveBeenCalledOnce();
+  expect(setRepeatingTaskTitle).not.toHaveBeenCalled();
+  expect(setRepeatingTaskDetails).not.toHaveBeenCalled();
+  expect(setRepeatingTaskSchedule).not.toHaveBeenCalled();
+  expect(showNotice).not.toHaveBeenCalled();
+});
+
 it.each([true, false])("deletes a repeating task only when confirmation is accepted=%s", (confirmed) => {
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(confirmed);
   const onBack = vi.fn();

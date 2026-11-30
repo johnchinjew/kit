@@ -27,7 +27,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it.each(["Back", "Reopen"])("keeps completed tasks read-only when clicking %s", (action) => {
+it.each(["Back", "Reopen", "Escape"])("keeps completed tasks read-only when using %s", (action) => {
   const onBack = vi.fn();
   dispose = render(() => (
     <TaskEditor
@@ -54,7 +54,11 @@ it.each(["Back", "Reopen"])("keeps completed tasks read-only when clicking %s", 
   const buttons = [...document.querySelectorAll("button")];
   const buttonName = (button: HTMLButtonElement) => button.getAttribute("aria-label") ?? button.textContent;
   expect(buttons.map(buttonName)).toEqual(["Back", "Reopen", "Delete"]);
-  buttons.find((button) => buttonName(button) === action)!.click();
+  if (action === "Escape") {
+    details.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  } else {
+    buttons.find((button) => buttonName(button) === action)!.click();
+  }
 
   expect(setTaskDetails).not.toHaveBeenCalled();
   expect(setTaskTitle).not.toHaveBeenCalled();
@@ -66,6 +70,42 @@ it.each(["Back", "Reopen"])("keeps completed tasks read-only when clicking %s", 
   } else {
     expect(reopenTask).not.toHaveBeenCalled();
   }
+});
+
+it.each([
+  ["title", "Buy bread "],
+  ["details", "New details"],
+  ["date", ""],
+])("ignores Escape after changing %s and allows it after reverting", (name, changedValue) => {
+  const onBack = vi.fn();
+  const showNotice = vi.fn();
+  dispose = render(() => <TaskEditor
+    taskId="first"
+    userData={{ tasks: { first: { title: "Buy bread", details: "", completedAt: null, date: decodeTaskDate("2026-10-04") } }, repeatingTasks: {} }}
+    session={{ status: "SignedIn", user: { userId: "alice", photoUrl: null } }}
+    showNotice={showNotice}
+    onBack={onBack}
+  />, document.body);
+  const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`)!;
+  const initialValue = field.value;
+  field.value = changedValue!;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  field.dispatchEvent(escape);
+  expect(escape.defaultPrevented).toBe(false);
+  expect(onBack).not.toHaveBeenCalled();
+  expect(field.value).toBe(changedValue);
+
+  field.value = initialValue;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  const revertedEscape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  field.dispatchEvent(revertedEscape);
+  expect(revertedEscape.defaultPrevented).toBe(true);
+  expect(onBack).toHaveBeenCalledOnce();
+  expect(setTaskTitle).not.toHaveBeenCalled();
+  expect(setTaskDetails).not.toHaveBeenCalled();
+  expect(setTaskDate).not.toHaveBeenCalled();
+  expect(showNotice).not.toHaveBeenCalled();
 });
 
 it.each(["Save", "Complete", "Cmd+Enter", "Ctrl+Enter"])("saves edits to incomplete tasks with %s", (action) => {

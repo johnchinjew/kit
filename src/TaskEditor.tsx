@@ -6,7 +6,7 @@ import TextButton from "./components/TextButton";
 import BottomBar from "./components/BottomBar";
 import { createEffect, createSignal, onCleanup, onMount, Show, useContext, type JSX } from "solid-js";
 import RepeatingTaskEditor from "./RepeatingTaskEditor";
-import { isSaveShortcut } from "./shortcuts";
+import { isBackShortcut, isSaveShortcut } from "./shortcuts";
 import type { SignedIn } from "./session";
 import { TodayContext, decodeTaskDate, taskDateOneYearAfter, taskDateToday, type TaskDate } from "./taskDate";
 import {
@@ -46,6 +46,10 @@ export default function TaskEditor(props: {
   const [draft, setDraft] = createSignal<TaskDraft>(initialTask);
   const [showRepeatingTaskEditor, setShowRepeatingTaskEditor] = createSignal(false);
 
+  const hasChanges = () => draft().title !== initialTask.title ||
+    draft().details !== initialTask.details ||
+    draft().date !== initialTask.date;
+
   createEffect(() => {
     // Close the editor when the repeating task is deleted by this or another client.
     if (!repeatingTask()) setShowRepeatingTaskEditor(false);
@@ -82,9 +86,14 @@ export default function TaskEditor(props: {
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
       // If the repeating task editor is open, let it handle the shortcut instead.
-      if (showRepeatingTaskEditor() || !isSaveShortcut(event)) return;
-      event.preventDefault();
-      saveAndBack();
+      if (showRepeatingTaskEditor()) return;
+      if (isSaveShortcut(event)) {
+        event.preventDefault();
+        saveAndBack();
+      } else if (isBackShortcut(event) && !hasChanges()) {
+        event.preventDefault();
+        props.onBack();
+      }
     }
 
     window.addEventListener("keydown", onKeyDown);

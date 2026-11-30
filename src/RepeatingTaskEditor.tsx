@@ -6,7 +6,7 @@ import TextArea from "./components/TextArea";
 import IconButton from "./components/IconButton";
 import TextButton from "./components/TextButton";
 import { createSignal, onCleanup, onMount, useContext, type JSX } from "solid-js";
-import { isSaveShortcut } from "./shortcuts";
+import { isBackShortcut, isSaveShortcut } from "./shortcuts";
 import { maxInterval, type IntervalUnit, type Schedule } from "./repeatingTask";
 import type { SignedIn } from "./session";
 import { TodayContext, decodeTaskDate, taskDateOneYearAfter, taskDateToday, type TaskDate } from "./taskDate";
@@ -44,6 +44,12 @@ export default function RepeatingTaskEditor(props: {
   // Capture the repeating task when the editor opens so unmodified fields don't overwrite remote edits.
   const initialRepeatingTask = props.userData.repeatingTasks[props.repeatingTaskId]!;
   const [draft, setDraft] = createSignal<RepeatingTaskDraft>(initialRepeatingTask);
+
+  const hasChanges = () => draft().title !== initialRepeatingTask.title ||
+    draft().details !== initialRepeatingTask.details ||
+    draft().schedule.nextDate !== initialRepeatingTask.schedule.nextDate ||
+    draft().schedule.interval !== initialRepeatingTask.schedule.interval ||
+    draft().schedule.intervalUnit !== initialRepeatingTask.schedule.intervalUnit;
 
   const onChangeTitle: JSX.EventHandler<HTMLInputElement, InputEvent> = (event) => {
     setDraft((current) => ({
@@ -97,9 +103,13 @@ export default function RepeatingTaskEditor(props: {
 
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!isSaveShortcut(event)) return;
-      event.preventDefault();
-      saveAndBack();
+      if (isSaveShortcut(event)) {
+        event.preventDefault();
+        saveAndBack();
+      } else if (isBackShortcut(event) && !hasChanges()) {
+        event.preventDefault();
+        props.onBack();
+      }
     }
 
     window.addEventListener("keydown", onKeyDown);

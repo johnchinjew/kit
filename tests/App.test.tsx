@@ -397,6 +397,62 @@ it("ignores uppercase N and ignores n in list controls and with modifiers, compo
   expect(document.querySelector('[name="title"]')).toBeNull();
 });
 
+it("leaves a fresh new-task draft with Escape without creating a task, even after midnight", () => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  vi.setSystemTime(new Date(2026, 10, 5, 0, 1));
+  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+  expect(document.querySelector('[name="title"]')).toBeNull();
+  expect(document.querySelector('[aria-label="List selector"]')).not.toBeNull();
+  expect(createTask).not.toHaveBeenCalled();
+  expect(createRepeatingTask).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["title", " "],
+  ["details", "New details"],
+  ["date", ""],
+  ["repeats", ""],
+  ["interval", ""],
+  ["intervalUnit", "Weeks"],
+])("ignores Escape in a new-task draft after changing %s and allows it after reverting", (name, changedValue) => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  const repeats = document.querySelector<HTMLInputElement>('[type="checkbox"]')!;
+  const scheduleField = name === "interval" || name === "intervalUnit";
+  if (scheduleField) repeats.click();
+  const field = name === "repeats" ? repeats : document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${name}"]`)!;
+  const initialValue = field.value;
+  const changeEvent = name === "intervalUnit" ? "change" : "input";
+  if (name === "repeats") {
+    repeats.click();
+  } else {
+    field.value = changedValue!;
+    field.dispatchEvent(new Event(changeEvent, { bubbles: true }));
+  }
+  // Hidden schedule values still count as changes to the draft.
+  if (scheduleField) repeats.click();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(document.querySelector('[name="title"]')).not.toBeNull();
+
+  if (scheduleField) repeats.click();
+  if (name === "repeats") {
+    repeats.click();
+  } else {
+    const currentField = document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${name}"]`)!;
+    currentField.value = initialValue;
+    currentField.dispatchEvent(new Event(changeEvent, { bubbles: true }));
+  }
+  if (scheduleField) repeats.click();
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(document.querySelector('[name="title"]')).toBeNull();
+  expect(createTask).not.toHaveBeenCalled();
+  expect(createRepeatingTask).not.toHaveBeenCalled();
+});
+
 it("discards the draft and returns to the list when Cancel is pressed", () => {
   vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
   dispose = render(() => <App />, document.body);
@@ -555,7 +611,9 @@ it("projects a repeating task separately from its generated tasks", () => {
 
 });
 
-it.each([false, true])("returns to the originating task editor after viewing its schedule, completed=%s", (completed) => {
+it.each([
+  [false, "Cmd+Enter"], [true, "Cmd+Enter"], [false, "Escape"], [true, "Escape"],
+])("returns to the originating task editor after viewing its schedule, completed=%s, shortcut=%s", (completed, shortcut) => {
   const date = decodeTaskDate("2026-11-04");
   const nextDate = decodeTaskDate("2026-11-05");
   const task = { title: "Rent occurrence", details: "", date, repeatingTaskId: "rent", completedAt: completed ? Timestamp.now() : null };
@@ -592,7 +650,18 @@ it.each([false, true])("returns to the originating task editor after viewing its
   const editor = document.querySelector("main")!;
   expect(editor.querySelector<HTMLInputElement>('[name="title"]')?.value).toBe("Rent schedule");
   expect(editor.querySelector<HTMLInputElement>('[name="nextDate"]')?.value).toBe(nextDate);
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, cancelable: true }));
+  if (shortcut === "Escape") {
+    const scheduleTitle = editor.querySelector<HTMLInputElement>('[name="title"]')!;
+    scheduleTitle.value = "Changed schedule";
+    scheduleTitle.dispatchEvent(new Event("input", { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    expect(document.querySelector('[name="nextDate"]')).not.toBeNull();
+    scheduleTitle.value = repeatingTask.title;
+    scheduleTitle.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  window.dispatchEvent(new KeyboardEvent("keydown", {
+    key: shortcut === "Escape" ? "Escape" : "Enter", metaKey: shortcut === "Cmd+Enter", cancelable: true,
+  }));
   expect(document.querySelector('[name="nextDate"]')).toBeNull();
   const draftTitle = completed ? "Rent occurrence" : "Local draft";
   expect(document.querySelector<HTMLInputElement>('[name="title"]')?.value).toBe(draftTitle);

@@ -6,7 +6,7 @@ import TextArea from "./components/TextArea";
 import { createSignal, onCleanup, onMount, Show, useContext } from "solid-js";
 import IconButton from "./components/IconButton";
 import TextButton from "./components/TextButton";
-import { isSaveShortcut } from "./shortcuts";
+import { isBackShortcut, isSaveShortcut } from "./shortcuts";
 import { maxInterval, type IntervalUnit } from "./repeatingTask";
 import type { SignedIn } from "./session";
 import { TodayContext, decodeTaskDate, taskDateOneYearAfter, taskDateToday, type TaskDate } from "./taskDate";
@@ -20,12 +20,21 @@ export default function TaskCreator(props: {
   // Use this for UI that needs to be updated when today's date changes.
   const today = useContext(TodayContext);
 
+  const initialDate = taskDateToday();
+
   const [title, setTitle] = createSignal("");
   const [details, setDetails] = createSignal("");
   const [repeats, setRepeats] = createSignal(false);
-  const [date, setDate] = createSignal<string>(taskDateToday());
+  const [date, setDate] = createSignal<string>(initialDate);
   const [interval, setInterval] = createSignal(1);
   const [intervalUnit, setIntervalUnit] = createSignal<IntervalUnit>("Days");
+
+  const hasChanges = () => title() !== "" ||
+    details() !== "" ||
+    repeats() ||
+    date() !== initialDate ||
+    interval() !== 1 ||
+    intervalUnit() !== "Days";
 
   let titleInput!: HTMLInputElement;
   onMount(() => titleInput.focus());
@@ -67,9 +76,13 @@ export default function TaskCreator(props: {
 
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!isSaveShortcut(event)) return;
-      event.preventDefault();
-      saveAndBack();
+      if (isSaveShortcut(event)) {
+        event.preventDefault();
+        saveAndBack();
+      } else if (isBackShortcut(event) && !hasChanges()) {
+        event.preventDefault();
+        props.onBack();
+      }
     }
 
     window.addEventListener("keydown", onKeyDown);
