@@ -346,6 +346,57 @@ it("discards an open task draft when the signed-in user changes", () => {
   expect(createTask).toHaveBeenCalledExactlyOnceWith("bob", expect.any(String), "", "", "2026-11-04");
 });
 
+it.each(["Schedule", "Open", "Completed", "Search"])("opens a new draft with n from %s without resetting an existing draft", (mode) => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
+  select.value = mode;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  // Search focuses its input automatically; leave it before using the shortcut.
+  (document.activeElement as HTMLElement).blur();
+
+  const shortcut = new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true });
+  document.body.dispatchEvent(shortcut);
+
+  expect(shortcut.defaultPrevented).toBe(true);
+  const title = document.querySelector<HTMLInputElement>('[name="title"]')!;
+  expect(document.activeElement).toBe(title);
+  title.value = "New draft";
+  title.dispatchEvent(new Event("input", { bubbles: true }));
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  expect(document.querySelector('[name="title"]')).toBe(title);
+  expect(title.value).toBe("New draft");
+  expect(createTask).not.toHaveBeenCalled();
+
+  [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!.click();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  expect(document.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("");
+});
+
+it("ignores uppercase N and ignores n in list controls and with modifiers, composition, repeats, or a prevented event", () => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
+  const dropdownShortcut = new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true });
+  select.dispatchEvent(dropdownShortcut);
+  expect(dropdownShortcut.defaultPrevented).toBe(false);
+  expect(document.querySelector('[name="title"]')).toBeNull();
+
+  select.value = "Search";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  expect(document.querySelector('[name="title"]')).toBeNull();
+
+  for (const options of [{ key: "N" }, { key: "N", shiftKey: true }, { shiftKey: true }, { metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { repeat: true }]) {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true, ...options }));
+    expect(document.querySelector('[name="title"]')).toBeNull();
+  }
+  const prevented = new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true });
+  prevented.preventDefault();
+  document.body.dispatchEvent(prevented);
+  expect(document.querySelector('[name="title"]')).toBeNull();
+});
+
 it("discards the draft and returns to the list when Cancel is pressed", () => {
   vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
   dispose = render(() => <App />, document.body);

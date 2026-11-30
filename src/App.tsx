@@ -12,6 +12,7 @@ import {
   useContext
 } from "solid-js";
 import { containsSearchPhrase } from "./search";
+import { isCreateTaskShortcut } from "./shortcuts";
 import TaskCreator from "./TaskCreator";
 import TaskEditor from "./TaskEditor";
 import RepeatingTaskEditor from "./RepeatingTaskEditor";
@@ -229,6 +230,17 @@ function List(props: {
   // Use memo to avoid updating stuff that only depends on the list mode type i.e. stuff that doesn't need to be updated
   // when the user is typing in the search bar.
   const listModeType = createMemo(() => props.listMode.type);
+
+  onMount(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isCreateTaskShortcut(event)) return;
+      event.preventDefault();
+      props.openTaskCreator();
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+  });
 
   return (
     <div class="min-h-dvh flex flex-col">
