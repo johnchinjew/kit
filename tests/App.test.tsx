@@ -350,8 +350,12 @@ it.each(["Schedule", "Open", "Completed", "Search"])("opens a new draft with n f
   vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
   dispose = render(() => <App />, document.body);
   const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  select.value = mode;
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  if (mode === "Search") {
+    document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
+  } else {
+    select.value = mode;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
   // Search focuses its input automatically; leave it before using the shortcut.
   (document.activeElement as HTMLElement).blur();
 
@@ -373,6 +377,64 @@ it.each(["Schedule", "Open", "Completed", "Search"])("opens a new draft with n f
   expect(document.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("");
 });
 
+it.each(["Schedule", "Open", "Completed"])("opens search with / from %s and returns with Escape", (mode) => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
+  select.value = mode;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+
+  const shortcut = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  document.body.dispatchEvent(shortcut);
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+  expect(shortcut.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("");
+
+  input.value = "Laundry";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  const typing = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  input.dispatchEvent(typing);
+  expect(typing.defaultPrevented).toBe(false);
+  expect(input.value).toBe("Laundry");
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
+  expect(input.value).toBe("Laundry");
+
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!.value).toBe(mode);
+});
+
+it("ignores / in editable controls and with modifiers, composition, repeats, or a prevented event", () => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
+  const controls = [select, document.createElement("input"), document.createElement("textarea"), document.createElement("div")];
+  controls[3]!.setAttribute("contenteditable", "true");
+  for (const control of controls) {
+    if (control !== select) document.body.append(control);
+    const event = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    control.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="search"]')).toBeNull();
+    if (control !== select) control.remove();
+  }
+
+  for (const options of [{ key: "?" }, { shiftKey: true }, { metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { repeat: true }]) {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, ...options }));
+    expect(document.querySelector('[role="search"]')).toBeNull();
+  }
+  const prevented = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  prevented.preventDefault();
+  document.body.dispatchEvent(prevented);
+  expect(document.querySelector('[role="search"]')).toBeNull();
+
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  const title = document.querySelector<HTMLInputElement>('[name="title"]')!;
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
+  expect(document.querySelector('[name="title"]')).toBe(title);
+  expect(document.querySelector('[role="search"]')).toBeNull();
+});
+
 it("ignores uppercase N and ignores n in list controls and with modifiers, composition, repeats, or a prevented event", () => {
   vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
   dispose = render(() => <App />, document.body);
@@ -382,8 +444,7 @@ it("ignores uppercase N and ignores n in list controls and with modifiers, compo
   expect(dropdownShortcut.defaultPrevented).toBe(false);
   expect(document.querySelector('[name="title"]')).toBeNull();
 
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
   document.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
   expect(document.querySelector('[name="title"]')).toBeNull();
 
@@ -797,7 +858,36 @@ it("reports retention cleanup failures without retrying on every snapshot", asyn
   expect(deleteTasksWithElapsedRetention).toHaveBeenCalledTimes(1);
 });
 
-it("offers Search first while defaulting to Schedule, and clears the search phrase", () => {
+it.each(["Schedule", "Open", "Completed"])("replaces the header with search and returns to %s when closed", (mode) => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
+  expect([...select.options].map(option => option.value)).toEqual(["Schedule", "Open", "Completed"]);
+  select.value = mode;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
+  const input = document.querySelector<HTMLInputElement>('header [aria-label="Search"]')!;
+  expect(document.activeElement).toBe(input);
+  expect(document.querySelector('[aria-label="List selector"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Sign out"]')).toBeNull();
+  input.value = "Laundry";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('[aria-label="Close search"]')!.click();
+
+  expect(document.querySelector('[role="search"]')).toBeNull();
+  expect(document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!.value).toBe(mode);
+  expect(document.querySelector('[aria-label="Sign out"]')).not.toBeNull();
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
+  expect(document.querySelector<HTMLInputElement>('input[aria-label="Search"]')!.value).toBe("");
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  document.activeElement!.dispatchEvent(escape);
+  expect(escape.defaultPrevented).toBe(true);
+  expect(document.querySelector('[role="search"]')).toBeNull();
+  expect(document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!.value).toBe(mode);
+});
+
+it("hides search results until a phrase is entered and hides them again when cleared", () => {
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
     onData({ tasks: {
       task: { title: "Laundry", details: "Sheets", date: decodeTaskDate("2026-11-04"), completedAt: null },
@@ -805,44 +895,16 @@ it("offers Search first while defaulting to Schedule, and clears the search phra
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
-  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  expect(select.value).toBe("Schedule");
-  expect(select.options[0]!.value).toBe("Search");
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-  const search = document.querySelector('[role="search"]')!;
-  const results = document.querySelector('ul[role="list"]')!;
-  const input = search.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
-  expect(document.activeElement).toBe(input);
-  expect(search.querySelector('[aria-label="Clear search"]')).toBeNull();
-  input.value = "missing";
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  expect(results.querySelectorAll("li")).toHaveLength(0);
-  search.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click();
-  expect(input.value).toBe("");
-  expect(document.activeElement).toBe(input);
-  expect(results.querySelectorAll("li")).toHaveLength(1);
-  expect(search.querySelector('[aria-label="Clear search"]')).toBeNull();
-});
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+  expect(document.querySelectorAll("li")).toHaveLength(0);
 
-
-it("clears the search phrase when switching list modes", () => {
-  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
-  dispose = render(() => <App />, document.body);
-  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-  const input = document.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
-  input.value = "Laundry";
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-
-  select.value = "Open";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-
-  expect(document.querySelector<HTMLInputElement>('[aria-label="Search"]')!.value).toBe("");
-  expect(document.querySelector('[aria-label="Clear search"]')).toBeNull();
+  for (const [searchPhrase, count] of [["Laundry", 1], ["", 0], ["   ", 0]] as const) {
+    input.value = searchPhrase;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(document.querySelectorAll("li")).toHaveLength(count);
+    expect(document.activeElement).toBe(input);
+  }
 });
 
 it("keeps the search input focused while typing and preserves the phrase across an editor visit", () => {
@@ -853,22 +915,20 @@ it("keeps the search input focused while typing and preserves the phrase across 
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
-  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
   const input = document.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
   input.focus();
-  for (const phrase of ["L", "La", "Lau"]) {
-    input.value = phrase;
+  for (const searchPhrase of ["L", "La", "Lau"]) {
+    input.value = searchPhrase;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(document.querySelector('[aria-label="Search"]')).toBe(input);
     expect(document.activeElement).toBe(input);
-    expect(select.value).toBe("Search");
+    expect(document.querySelector('[aria-label="List selector"]')).toBeNull();
   }
   document.querySelector<HTMLButtonElement>("li button")!.click();
   document.querySelector<HTMLButtonElement>('[aria-label="Save"]')!.click();
   expect(document.querySelector<HTMLInputElement>('[aria-label="Search"]')!.value).toBe("Lau");
-  expect(document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!.value).toBe("Search");
+  expect(document.querySelector('[aria-label="List selector"]')).toBeNull();
 });
 
 it("updates search results from live data without resetting the phrase or focus", () => {
@@ -882,9 +942,7 @@ it("updates search results from live data without resetting the phrase or focus"
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
-  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
   const input = document.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
   input.focus();
   input.value = "wash";
@@ -920,9 +978,7 @@ it("mixes search results by status and task date and opens each kind in its edit
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
-  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
   const input = document.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
   input.value = "wash";
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -968,9 +1024,7 @@ it("orders search matches by status, date, then title without relevance ranking"
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
-  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
   const input = document.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
   input.value = "cat";
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -995,9 +1049,7 @@ it("finds detail-only matches in open, completed, and repeating tasks", () => {
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
-  const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
-  select.value = "Search";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
   const input = document.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
   input.value = "  CAFE   beans ";
   input.dispatchEvent(new Event("input", { bubbles: true }));

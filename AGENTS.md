@@ -3,7 +3,8 @@ Refer to the project README for essential context.
 ## Git
 
 After completing or updating any work that should be committed, include a suggested commit message in your reply
-matching the commit conventions of the project.
+matching the commit conventions of the project. The commit message should focus on the overall active task being
+implemented, not just the previous incremental turn.
 
 Don't proactivley commit changes or amend existing commits unless explicitly requested.
 

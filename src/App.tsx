@@ -1,6 +1,6 @@
+import { SearchIcon } from "./icons";
 import {
   createEffect,
-  createMemo,
   createSignal,
   For,
   Match,
@@ -12,7 +12,7 @@ import {
   useContext
 } from "solid-js";
 import { containsSearchPhrase } from "./search";
-import { isCreateTaskShortcut } from "./shortcuts";
+import { isBackShortcut, isCreateTaskShortcut, isSearchShortcut } from "./shortcuts";
 import TaskCreator from "./TaskCreator";
 import TaskEditor from "./TaskEditor";
 import RepeatingTaskEditor from "./RepeatingTaskEditor";
@@ -82,11 +82,7 @@ type View =
   | { type: "TaskEditor"; taskId: string; }
   | { type: "RepeatingTaskEditor"; repeatingTaskId: string; };
 
-type ListMode =
-  | { type: "Search"; phrase: string; }
-  | { type: "Schedule"; }
-  | { type: "Open"; }
-  | { type: "Completed"; };
+type ListMode = "Schedule" | "Open" | "Completed";
 
 function AppSignedIn(props: {
   session: SignedIn;
@@ -95,7 +91,8 @@ function AppSignedIn(props: {
 }) {
   const [today, setToday] = createSignal(taskDateToday());
   const [view, setView] = createSignal<View>({ type: "List" });
-  const [listMode, setListMode] = createSignal<ListMode>({ type: "Schedule" });
+  const [listMode, setListMode] = createSignal<ListMode>("Schedule");
+  const [searchPhrase, setSearchPhrase] = createSignal<string>();
   const [userData, setUserData] = createSignal<UserData>(emptyUserData());
 
   createEffect(() => {
@@ -172,9 +169,11 @@ function AppSignedIn(props: {
                 <List
                   userData={userData()}
                   listMode={listMode()}
+                  searchPhrase={searchPhrase()}
                   photoUrl={props.session.user.photoUrl}
                   signOut={props.signOut}
                   setListMode={setListMode}
+                  setSearchPhrase={setSearchPhrase}
                   setView={setView}
                   openTaskCreator={() => setView({ type: "TaskCreator" })}
                 />
@@ -221,21 +220,26 @@ function AppSignedIn(props: {
 function List(props: {
   userData: UserData;
   listMode: ListMode;
+  searchPhrase: string | undefined;
   photoUrl: string | null;
   signOut: () => void;
   setListMode: (mode: ListMode) => void;
+  setSearchPhrase: (searchPhrase: string | undefined) => void;
   setView: (view: View) => void;
   openTaskCreator: () => void;
 }) {
-  // Use memo to avoid updating stuff that only depends on the list mode type i.e. stuff that doesn't need to be updated
-  // when the user is typing in the search bar.
-  const listModeType = createMemo(() => props.listMode.type);
-
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!isCreateTaskShortcut(event)) return;
-      event.preventDefault();
-      props.openTaskCreator();
+      if (props.searchPhrase !== undefined && isBackShortcut(event)) {
+        event.preventDefault();
+        props.setSearchPhrase(undefined);
+      } else if (props.searchPhrase === undefined && isSearchShortcut(event)) {
+        event.preventDefault();
+        props.setSearchPhrase("");
+      } else if (isCreateTaskShortcut(event)) {
+        event.preventDefault();
+        props.openTaskCreator();
+      }
     }
 
     window.addEventListener("keydown", onKeyDown);
@@ -244,34 +248,40 @@ function List(props: {
 
   return (
     <div class="min-h-dvh flex flex-col">
-      <MenuBar
-        listMode={listModeType()}
-        photoUrl={props.photoUrl}
-        signOut={props.signOut}
-        setListMode={props.setListMode}
-      />
+      <Show when={props.searchPhrase !== undefined} fallback={
+        <MenuBar
+          listMode={props.listMode}
+          photoUrl={props.photoUrl}
+          signOut={props.signOut}
+          setListMode={props.setListMode}
+          openSearch={() => props.setSearchPhrase("")}
+        />
+      }>
+        <SearchBar
+          searchPhrase={props.searchPhrase ?? ""}
+          setSearchPhrase={props.setSearchPhrase}
+          closeSearch={() => props.setSearchPhrase(undefined)}
+        />
+      </Show>
       <Switch>
-        <Match when={props.listMode.type === "Search" && props.listMode}>
-          {(search) => (
-            <SearchList
-              userData={props.userData}
-              phrase={search().phrase}
-              setPhrase={(phrase) => props.setListMode({ type: "Search", phrase })}
-              setView={props.setView}
-            />
-          )}
+        <Match when={props.searchPhrase !== undefined}>
+          <SearchList
+            userData={props.userData}
+            searchPhrase={props.searchPhrase ?? ""}
+            setView={props.setView}
+          />
         </Match>
-        <Match when={listModeType() === "Schedule"}>
+        <Match when={props.listMode === "Schedule"}>
           {/* Keep ActionBar first to ensure TAB reaches the ActionBar before any list rows. */}
           <ActionBar openTaskCreator={props.openTaskCreator} />
           <ScheduleList userData={props.userData} setView={props.setView} />
         </Match>
-        <Match when={listModeType() === "Open"}>
+        <Match when={props.listMode === "Open"}>
           {/* Keep ActionBar first to ensure TAB reaches the ActionBar before any list rows. */}
           <ActionBar openTaskCreator={props.openTaskCreator} />
           <OpenList userData={props.userData} setView={props.setView} />
         </Match>
-        <Match when={listModeType() === "Completed"}>
+        <Match when={props.listMode === "Completed"}>
           <CompletedList userData={props.userData} setView={props.setView} />
         </Match>
       </Switch>
@@ -280,10 +290,11 @@ function List(props: {
 }
 
 function MenuBar(props: {
-  listMode: ListMode["type"];
+  listMode: ListMode;
   photoUrl: string | null;
   signOut: () => void;
   setListMode: (mode: ListMode) => void;
+  openSearch: () => void;
 }) {
   const [showStickyMenuBar, setShowStickyMenuBar] = createSignal(false);
   let header!: HTMLElement;
@@ -309,7 +320,16 @@ function MenuBar(props: {
         <div class="col-start-2">
           <ListModeSelector listMode={props.listMode} setListMode={props.setListMode} />
         </div>
-        <div class="col-start-3 justify-self-end">
+        <div class="col-start-3 justify-self-end flex items-center gap-4">
+          <button
+            type="button"
+            aria-label="Search"
+            title="Search"
+            class="cursor-pointer"
+            onClick={props.openSearch}
+          >
+            <SearchIcon />
+          </button>
           <SignOutButton photoUrl={props.photoUrl} signOut={props.signOut} />
         </div>
       </header>
@@ -323,7 +343,7 @@ function MenuBar(props: {
 }
 
 function ListModeSelector(props: {
-  listMode: ListMode["type"];
+  listMode: ListMode;
   setListMode: (mode: ListMode) => void;
 }) {
   return (
@@ -333,14 +353,11 @@ function ListModeSelector(props: {
       value={props.listMode}
       onChange={(event) => {
         const mode = event.currentTarget.value;
-        if (mode === "Search") {
-          props.setListMode({ type: "Search", phrase: "" });
-        } else if (mode === "Schedule" || mode === "Open" || mode === "Completed") {
-          props.setListMode({ type: mode });
+        if (mode === "Schedule" || mode === "Open" || mode === "Completed") {
+          props.setListMode(mode);
         }
       }}
     >
-      <option value="Search">Search</option>
       <option value="Schedule">Schedule</option>
       <option value="Open">Open</option>
       <option value="Completed">Completed</option>
@@ -384,44 +401,49 @@ type SearchRow =
   | { type: "RepeatingTask"; repeatingTaskId: string; title: string; details: string; date: TaskDate; }
   | { type: "CompletedTask"; taskId: string; title: string; details: string; date: TaskDate; completedAt: Timestamp; };
 
-function SearchList(props: {
-  userData: UserData;
-  phrase: string;
-  setPhrase: (phrase: string) => void;
-  setView: (view: View) => void;
+function SearchBar(props: {
+  searchPhrase: string;
+  setSearchPhrase: (searchPhrase: string) => void;
+  closeSearch: () => void;
 }) {
   let input!: HTMLInputElement;
 
   onMount(() => input.focus());
 
   return (
-    <main class="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] mx-auto w-full max-w-lg">
-      <div role="search" class="relative mb-4">
+    <header class="p-4 mx-auto w-full max-w-lg">
+      <div role="search" class="relative">
         <input
           ref={input}
           type="text"
           aria-label="Search"
           placeholder="Search"
           class="w-full rounded-md border border-border bg-background pl-4 pr-10 py-2.5"
-          value={props.phrase}
-          onInput={(event) => props.setPhrase(event.currentTarget.value)}
+          value={props.searchPhrase}
+          onInput={(event) => props.setSearchPhrase(event.currentTarget.value)}
         />
-        <Show when={props.phrase}>
-          <button
-            type="button"
-            aria-label="Clear search"
-            class="absolute right-0 top-0 h-full px-4 cursor-pointer"
-            onClick={() => {
-              props.setPhrase("");
-              input.focus();
-            }}
-          >
-            ×
-          </button>
-        </Show>
+        <button
+          type="button"
+          aria-label="Close search"
+          class="absolute right-0 top-0 h-full px-4 cursor-pointer"
+          onClick={props.closeSearch}
+        >
+          ×
+        </button>
       </div>
+    </header>
+  );
+}
+
+function SearchList(props: {
+  userData: UserData;
+  searchPhrase: string;
+  setView: (view: View) => void;
+}) {
+  return (
+    <main class="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] mx-auto w-full max-w-lg">
       <ul role="list" class="divide-y divide-border px-4">
-        <For each={searchRows(props.userData, props.phrase)}>
+        <For each={searchRows(props.userData, props.searchPhrase)}>
           {(row) => {
             switch (row.type) {
               case "Task":
@@ -464,7 +486,7 @@ function SearchList(props: {
   );
 }
 
-function searchRows(data: UserData, phrase: string): SearchRow[] {
+function searchRows(data: UserData, searchPhrase: string): SearchRow[] {
   const taskRows: SearchRow[] = Object.entries(data.tasks)
     .map(([taskId, task]) =>
       task.completedAt === null
@@ -480,7 +502,7 @@ function searchRows(data: UserData, phrase: string): SearchRow[] {
       date: repeatingTask.schedule.nextDate,
     }));
   return [...taskRows, ...repeatingTaskRows]
-    .filter((row) => containsSearchPhrase(row.title, phrase) || containsSearchPhrase(row.details, phrase))
+    .filter((row) => containsSearchPhrase(row.title, searchPhrase) || containsSearchPhrase(row.details, searchPhrase))
     // Show all open tasks before all completed tasks.
     // Within each status, order tasks by date.
     // Within each date, show non-repeating tasks before repeating tasks.

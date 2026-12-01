@@ -1,5 +1,5 @@
-export function containsSearchPhrase(text: string, phrase: string): boolean {
-  return normalize(text).includes(normalize(phrase));
+export function containsSearchPhrase(text: string, searchPhrase: string): boolean {
+  return normalize(searchPhrase) !== "" && normalize(text).includes(normalize(searchPhrase));
 }
 
 function normalize(text: string): string {

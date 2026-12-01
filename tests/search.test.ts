@@ -24,7 +24,7 @@ it("preserves punctuation", () => {
   expect(containsSearchPhrase(text, "?")).toBe(false);
 });
 
-it("matches all text for an empty or whitespace-only phrase", () => {
-  expect(containsSearchPhrase("Task details", "")).toBe(true);
-  expect(containsSearchPhrase("", " \n ")).toBe(true);
+it("does not match an empty or whitespace-only phrase", () => {
+  expect(containsSearchPhrase("Task details", "")).toBe(false);
+  expect(containsSearchPhrase("", " \n ")).toBe(false);
 });
