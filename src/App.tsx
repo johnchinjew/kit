@@ -1,4 +1,5 @@
-import { SearchIcon } from "./icons";
+import IconButton from "./components/IconButton";
+import { AddIcon, CloseIcon, RepeatIcon, SearchIcon } from "./icons";
 import {
   createEffect,
   createSignal,
@@ -320,16 +321,10 @@ function MenuBar(props: {
         <div class="col-start-2">
           <ListModeSelector listMode={props.listMode} setListMode={props.setListMode} />
         </div>
-        <div class="col-start-3 justify-self-end flex items-center gap-4">
-          <button
-            type="button"
-            aria-label="Search"
-            title="Search"
-            class="cursor-pointer"
-            onClick={props.openSearch}
-          >
+        <div class="col-start-3 justify-self-end flex items-center gap-2">
+          <IconButton aria-label="Search" onClick={props.openSearch}>
             <SearchIcon />
-          </button>
+          </IconButton>
           <SignOutButton photoUrl={props.photoUrl} signOut={props.signOut} />
         </div>
       </header>
@@ -391,7 +386,9 @@ function ActionBar(props: {
 }) {
   return (
     <BottomBar>
-      <TextButton onClick={props.openTaskCreator}>＋ Add task</TextButton>
+      <TextButton onClick={props.openTaskCreator}>
+        <span class="flex items-center gap-2"><AddIcon /><span>Add task</span></span>
+      </TextButton>
     </BottomBar>
   );
 }
@@ -425,10 +422,10 @@ function SearchBar(props: {
         <button
           type="button"
           aria-label="Close search"
-          class="absolute right-0 top-0 h-full px-4 cursor-pointer"
+          class="absolute right-0 top-0 h-full rounded-full px-3 cursor-pointer"
           onClick={props.closeSearch}
         >
-          ×
+          <CloseIcon />
         </button>
       </div>
     </header>
@@ -721,8 +718,8 @@ function RepeatingTaskRow(props: {
       <span class="truncate" classList={{ "text-foreground-muted": !props.title }}>
         {props.title || "Empty title"}
       </span>
-      <span class="text-foreground-muted">
-        <span role="img" aria-label="Repeating task">↻</span> <time dateTime={props.date}>{formatTaskDate(props.date, today())}</time>
+      <span class="flex items-center text-foreground-muted">
+        <span class="shrink-0" role="img" aria-label="Repeating task"><RepeatIcon /></span> <time dateTime={props.date}>{formatTaskDate(props.date, today())}</time>
       </span>
       <Show when={props.details}>
         <span class="col-span-2 truncate text-sm text-foreground-muted">{props.details}</span>

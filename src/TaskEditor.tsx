@@ -1,3 +1,4 @@
+import { BackIcon, RepeatIcon } from "./icons";
 import Field from "./components/Field";
 import Input from "./components/Input";
 import TextArea from "./components/TextArea";
@@ -170,7 +171,7 @@ export default function TaskEditor(props: {
       <div class="min-h-dvh flex flex-col">
         <main class="mx-auto grid w-full max-w-lg gap-4 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
           <header class="flex justify-between">
-            <IconButton aria-label={task().completedAt === null ? "Save" : "Back"} onClick={saveAndBack}>←</IconButton>
+            <IconButton aria-label={task().completedAt === null ? "Save" : "Back"} onClick={saveAndBack}><BackIcon /></IconButton>
             <Show when={task().completedAt === null} fallback={
               <TextButton onClick={onClickReopen}>
                 Reopen
@@ -218,7 +219,13 @@ export default function TaskEditor(props: {
           {(repeatingTask) => (
             <BottomBar>
               <TextButton variant="subtle" onClick={() => setShowRepeatingTaskEditor(true)}>
-                Auto-created by <span class="font-semibold">{repeatingTask().title || "Empty title"}</span> <span role="img" aria-label="Repeating task">↻</span>
+                <span class="flex items-center">
+                  Auto-created by{" "}
+                  <span class="flex items-center">
+                    <span class="shrink-0" role="img" aria-label="Repeating task"><RepeatIcon /></span>
+                    <span class="font-semibold">{repeatingTask().title || "Empty title"}</span>
+                  </span>
+                </span>
               </TextButton>
             </BottomBar>
           )}

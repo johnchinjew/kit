@@ -7,8 +7,8 @@ type FieldProps = {
 
 export default function Field(props: FieldProps) {
   return (
-    <label class="grid gap-1 text-sm">
-      <span class="px-4 text-foreground-muted">{props.label}</span>
+    <label class="grid gap-1">
+      <span class="px-4 text-sm text-foreground-muted">{props.label}</span>
       {props.children}
     </label>
   );

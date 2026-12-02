@@ -703,8 +703,8 @@ it.each([
     title.dispatchEvent(new Event("input", { bubbles: true }));
   }
   const repeatingTaskButton = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Auto-created by"))!;
-  expect(repeatingTaskButton.textContent).toContain(`Auto-created by ${repeatingTask.title} ↻`);
-  expect(repeatingTaskButton.querySelector('[role="img"][aria-label="Repeating task"]')?.textContent).toBe("↻");
+  expect(repeatingTaskButton.textContent).toContain(`Auto-created by ${repeatingTask.title}`);
+  expect(repeatingTaskButton.querySelector('[role="img"][aria-label="Repeating task"] svg[aria-hidden="true"]')).not.toBeNull();
   repeatingTaskButton.click();
 
   expect(document.querySelectorAll("main")).toHaveLength(1);

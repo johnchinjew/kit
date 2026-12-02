@@ -11,7 +11,7 @@ export default function IconButton(props: IconButtonProps) {
     <button
       type="button"
       aria-label={props["aria-label"]}
-      class="block px-4 py-2.5 font-semibold rounded-md cursor-pointer bg-background"
+      class="flex size-11 items-center justify-center rounded-full cursor-pointer bg-background text-foreground"
       onClick={props.onClick}
     >
       {props.children}

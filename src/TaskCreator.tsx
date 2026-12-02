@@ -1,3 +1,4 @@
+import { BackIcon } from "./icons";
 import Field from "./components/Field";
 import Fieldset from "./components/Fieldset";
 import Input from "./components/Input";
@@ -92,7 +93,7 @@ export default function TaskCreator(props: {
   return (
     <main class="mx-auto grid w-full max-w-lg gap-4 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
       <div class="flex justify-between">
-        <IconButton aria-label="Save" onClick={saveAndBack}>←</IconButton>
+        <IconButton aria-label="Save" onClick={saveAndBack}><BackIcon /></IconButton>
         <TextButton variant="danger" onClick={props.onBack}>Cancel</TextButton>
       </div>
       <Field label="Title">
