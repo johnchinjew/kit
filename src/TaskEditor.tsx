@@ -84,6 +84,11 @@ export default function TaskEditor(props: {
     props.onBack();
   };
 
+  const cancelAndBack = () => {
+    if (hasChanges() && !window.confirm("Discard changes?")) return;
+    props.onBack();
+  };
+
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
       // If the repeating task editor is open, let it handle the shortcut instead.
@@ -91,9 +96,9 @@ export default function TaskEditor(props: {
       if (isSaveShortcut(event)) {
         event.preventDefault();
         saveAndBack();
-      } else if (isBackShortcut(event) && !hasChanges()) {
+      } else if (isBackShortcut(event)) {
         event.preventDefault();
-        props.onBack();
+        cancelAndBack();
       }
     }
 

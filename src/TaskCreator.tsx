@@ -75,14 +75,19 @@ export default function TaskCreator(props: {
     props.onBack();
   };
 
+  const cancelAndBack = () => {
+    if (hasChanges() && !window.confirm("Discard changes?")) return;
+    props.onBack();
+  };
+
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (isSaveShortcut(event)) {
         event.preventDefault();
         saveAndBack();
-      } else if (isBackShortcut(event) && !hasChanges()) {
+      } else if (isBackShortcut(event)) {
         event.preventDefault();
-        props.onBack();
+        cancelAndBack();
       }
     }
 
@@ -94,7 +99,7 @@ export default function TaskCreator(props: {
     <main class="mx-auto grid w-full max-w-lg gap-4 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
       <div class="flex justify-between">
         <IconButton aria-label="Save" onClick={saveAndBack}><BackIcon /></IconButton>
-        <TextButton variant="danger" onClick={props.onBack}>Cancel</TextButton>
+        <TextButton variant="danger" onClick={cancelAndBack}>Cancel</TextButton>
       </div>
       <Field label="Title">
         <Input

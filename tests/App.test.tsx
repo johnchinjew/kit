@@ -11,6 +11,7 @@ import {
   createTasksFromRepeatingTasks,
   createTask,
   deleteTasksWithElapsedRetention,
+  setRepeatingTaskTitle,
   subscribeUserData,
   type UserData
 } from "../src/userData";
@@ -30,6 +31,7 @@ vi.mock("../src/userData", async (importOriginal) => ({
   createRepeatingTask: vi.fn(),
   createTasksFromRepeatingTasks: vi.fn(),
   deleteTasksWithElapsedRetention: vi.fn(),
+  setRepeatingTaskTitle: vi.fn(),
 }));
 
 let dispose: (() => void) | undefined;
@@ -45,6 +47,7 @@ beforeEach(() => {
   vi.mocked(createTask).mockResolvedValue(undefined);
   vi.mocked(createRepeatingTask).mockResolvedValue(undefined);
   vi.mocked(createTasksFromRepeatingTasks).mockResolvedValue(undefined);
+  vi.mocked(setRepeatingTaskTitle).mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -221,9 +224,11 @@ it("halts automatic date updates along with recurrence processing after a failur
   vi.setSystemTime(new Date(2026, 10, 4, 23, 59, 59));
   vi.mocked(createTasksFromRepeatingTasks).mockRejectedValueOnce(new Error("Write failed"));
   vi.mocked(subscribeUserData).mockImplementation((_userId, receive) => {
-    receive({ tasks: {
-      task: { title: "Task", details: "", date: decodeTaskDate("2026-11-04"), completedAt: null },
-    }, repeatingTasks: {} });
+    receive({
+      tasks: {
+        task: { title: "Task", details: "", date: decodeTaskDate("2026-11-04"), completedAt: null },
+      }, repeatingTasks: {}
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
@@ -347,6 +352,7 @@ it("discards an open task draft when the signed-in user changes", () => {
 });
 
 it.each(["Schedule", "Open", "Completed", "Search"])("opens a new draft with n from %s without resetting an existing draft", (mode) => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
   vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
   dispose = render(() => <App />, document.body);
   const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
@@ -478,7 +484,8 @@ it.each([
   ["repeats", ""],
   ["interval", ""],
   ["intervalUnit", "Weeks"],
-])("ignores Escape in a new-task draft after changing %s and allows it after reverting", (name, changedValue) => {
+])("prompts on Escape after changing %s and skips the prompt after reverting", (name, changedValue) => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
   dispose = render(() => <App />, document.body);
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
@@ -497,6 +504,7 @@ it.each([
   // Hidden schedule values still count as changes to the draft.
   if (scheduleField) repeats.click();
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Discard changes?");
   expect(document.querySelector('[name="title"]')).not.toBeNull();
 
   if (scheduleField) repeats.click();
@@ -509,28 +517,74 @@ it.each([
   }
   if (scheduleField) repeats.click();
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(confirm).toHaveBeenCalledTimes(1);
   expect(document.querySelector('[name="title"]')).toBeNull();
   expect(createTask).not.toHaveBeenCalled();
   expect(createRepeatingTask).not.toHaveBeenCalled();
 });
 
-it("discards the draft and returns to the list when Cancel is pressed", () => {
+it.each([
+  ["title", "Discard this task"],
+  ["details", "New details"],
+  ["date", "2026-11-05"],
+  ["repeats", ""],
+  ["interval", "2"],
+  ["intervalUnit", "Weeks"],
+])("confirms before discarding a new-task draft with changed %s", (name, changedValue) => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
   dispose = render(() => <App />, document.body);
   const add = () => [...document.querySelectorAll("button")].find((button) => /\bAdd task$/.test(button.textContent ?? ""))!.click();
 
   add();
-  const title = document.querySelector<HTMLInputElement>('[name="title"]')!;
-  expect(document.activeElement).toBe(title);
-  title.value = "Discard this task";
-  title.dispatchEvent(new Event("input", { bubbles: true }));
-  [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!.click();
+  const repeats = document.querySelector<HTMLInputElement>('[type="checkbox"]')!;
+  if (name === "repeats") {
+    repeats.click();
+  } else {
+    const scheduleField = name === "interval" || name === "intervalUnit";
+    if (scheduleField) repeats.click();
+    const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${name}"]`)!;
+    field.value = changedValue!;
+    field.dispatchEvent(new Event(name === "intervalUnit" ? "change" : "input", { bubbles: true }));
+    if (scheduleField) repeats.click();
+  }
+  const cancel = [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!;
+  cancel.click();
 
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Discard changes?");
+  expect(document.querySelector('[name="title"]')).not.toBeNull();
+  if (name !== "repeats" && name !== "interval" && name !== "intervalUnit") {
+    expect(document.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value).toBe(changedValue);
+  }
+
+  confirm.mockReturnValue(true);
+  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(confirm).toHaveBeenCalledTimes(2);
   expect(document.querySelector('[name="title"]')).toBeNull();
   expect(createTask).not.toHaveBeenCalled();
   expect(createRepeatingTask).not.toHaveBeenCalled();
   add();
   expect(document.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("");
+});
+
+it.each([false, true])("cancels an empty new-task draft without confirmation after reverting edits=%s", (revertEdits) => {
+  const confirm = vi.spyOn(window, "confirm");
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  if (revertEdits) {
+    const title = document.querySelector<HTMLInputElement>('[name="title"]')!;
+    title.value = "Temporary title";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    title.value = "";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!.click();
+
+  expect(confirm).not.toHaveBeenCalled();
+  expect(document.querySelector('[name="title"]')).toBeNull();
+  expect(createTask).not.toHaveBeenCalled();
+  expect(createRepeatingTask).not.toHaveBeenCalled();
 });
 
 it.each(["Save", "Cmd+Enter", "Ctrl+Enter"])("creates an untitled task for today when saving a fresh draft with %s", (action) => {
@@ -712,18 +766,21 @@ it.each([
   expect(editor.querySelector<HTMLInputElement>('[name="title"]')?.value).toBe("Rent schedule");
   expect(editor.querySelector<HTMLInputElement>('[name="nextDate"]')?.value).toBe(nextDate);
   if (shortcut === "Escape") {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const scheduleTitle = editor.querySelector<HTMLInputElement>('[name="title"]')!;
     scheduleTitle.value = "Changed schedule";
     scheduleTitle.dispatchEvent(new Event("input", { bubbles: true }));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("Discard changes?");
     expect(document.querySelector('[name="nextDate"]')).not.toBeNull();
-    scheduleTitle.value = repeatingTask.title;
-    scheduleTitle.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(scheduleTitle.value).toBe("Changed schedule");
+    confirm.mockReturnValue(true);
   }
   window.dispatchEvent(new KeyboardEvent("keydown", {
     key: shortcut === "Escape" ? "Escape" : "Enter", metaKey: shortcut === "Cmd+Enter", cancelable: true,
   }));
   expect(document.querySelector('[name="nextDate"]')).toBeNull();
+  expect(setRepeatingTaskTitle).not.toHaveBeenCalled();
   const draftTitle = completed ? "Rent occurrence" : "Local draft";
   expect(document.querySelector<HTMLInputElement>('[name="title"]')?.value).toBe(draftTitle);
 
@@ -733,6 +790,34 @@ it.each([
   expect(document.querySelector('[name="nextDate"]')).toBeNull();
   expect(document.querySelector<HTMLInputElement>('[name="title"]')?.value).toBe(draftTitle);
   expect([...document.querySelectorAll("button")].some((button) => button.textContent?.includes("Auto-created by"))).toBe(false);
+});
+
+it.each([false, true])("closes the task editor with Escape, changed=%s", (changed) => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const task = { title: "Rent", details: "", date: decodeTaskDate("2026-11-04"), completedAt: null };
+  vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
+    onData({ tasks: { task }, repeatingTasks: {} });
+    return vi.fn();
+  });
+  dispose = render(() => <App />, document.body);
+  document.querySelector<HTMLButtonElement>("li button")!.click();
+
+  if (changed) {
+    const title = document.querySelector<HTMLInputElement>('[name="title"]')!;
+    title.value = "Changed title";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    title.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("Discard changes?");
+    expect(document.querySelector('[name="title"]')).toBe(title);
+    expect(title.value).toBe("Changed title");
+    confirm.mockReturnValue(true);
+  }
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  expect(confirm).toHaveBeenCalledTimes(changed ? 2 : 0);
+  expect(document.querySelector('[name="title"]')).toBeNull();
+  document.querySelector<HTMLButtonElement>("li button")!.click();
+  expect(document.querySelector<HTMLInputElement>('[name="title"]')?.value).toBe("Rent");
 });
 
 it.each(["Task", "RepeatingTask"])("switches editors and preserves the %s draft during live updates", (kind) => {
@@ -889,9 +974,11 @@ it.each(["Schedule", "Open", "Completed"])("replaces the header with search and 
 
 it("hides search results until a phrase is entered and hides them again when cleared", () => {
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
-    onData({ tasks: {
-      task: { title: "Laundry", details: "Sheets", date: decodeTaskDate("2026-11-04"), completedAt: null },
-    }, repeatingTasks: {} });
+    onData({
+      tasks: {
+        task: { title: "Laundry", details: "Sheets", date: decodeTaskDate("2026-11-04"), completedAt: null },
+      }, repeatingTasks: {}
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
@@ -909,9 +996,11 @@ it("hides search results until a phrase is entered and hides them again when cle
 
 it("keeps the search input focused while typing and preserves the phrase across an editor visit", () => {
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
-    onData({ tasks: {
-      task: { title: "Laundry", details: "Sheets", date: decodeTaskDate("2026-11-04"), completedAt: null },
-    }, repeatingTasks: {} });
+    onData({
+      tasks: {
+        task: { title: "Laundry", details: "Sheets", date: decodeTaskDate("2026-11-04"), completedAt: null },
+      }, repeatingTasks: {}
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
@@ -936,9 +1025,11 @@ it("updates search results from live data without resetting the phrase or focus"
   let receive!: (data: UserData) => void;
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
     receive = onData;
-    receive({ tasks: {
-      original: { title: "Wash sheets", details: "", date, completedAt: null },
-    }, repeatingTasks: {} });
+    receive({
+      tasks: {
+        original: { title: "Wash sheets", details: "", date, completedAt: null },
+      }, repeatingTasks: {}
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
@@ -949,11 +1040,13 @@ it("updates search results from live data without resetting the phrase or focus"
   input.dispatchEvent(new Event("input", { bubbles: true }));
   expect(document.querySelector("li")!.textContent).toContain("Wash sheets");
 
-  receive({ tasks: {
-    original: { title: "Fold sheets", details: "", date, completedAt: null },
-    added: { title: "Wash towels", details: "", date, completedAt: null },
-    unrelated: { title: "Buy groceries", details: "", date, completedAt: null },
-  }, repeatingTasks: {} });
+  receive({
+    tasks: {
+      original: { title: "Fold sheets", details: "", date, completedAt: null },
+      added: { title: "Wash towels", details: "", date, completedAt: null },
+      unrelated: { title: "Buy groceries", details: "", date, completedAt: null },
+    }, repeatingTasks: {}
+  });
 
   expect([...document.querySelectorAll("li button > span:first-child")].map(row => row.textContent)).toEqual(["Wash towels"]);
   expect(document.querySelector('[aria-label="Search"]')).toBe(input);
@@ -965,16 +1058,20 @@ it("updates search results from live data without resetting the phrase or focus"
 it("mixes search results by status and task date and opens each kind in its editor", () => {
   const date = decodeTaskDate("2026-11-04");
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
-    onData({ tasks: {
-      open: { title: "Wash towels", details: "Open details", date, completedAt: null },
-      later: { title: "Wash aprons", details: "Later open details", date: decodeTaskDate("2026-11-05"), completedAt: null },
-      doneLater: { title: "Wash blankets", details: "Later details", date: decodeTaskDate("2026-11-02"), completedAt: Timestamp.fromDate(new Date("2026-11-03T12:00:00Z")) },
-      doneEarlier: { title: "Wash sheets", details: "Earlier details", date: decodeTaskDate("2026-11-01"), completedAt: Timestamp.fromDate(new Date("2026-11-02T12:00:00Z")) },
-    }, repeatingTasks: {
-      repeat: { title: "Wash clothes", details: "Repeating details", schedule: {
-        nextDate: date, anchorDate: date, interval: 1, intervalUnit: "Days",
-      }, scheduleEditedAt: Timestamp.now() },
-    } });
+    onData({
+      tasks: {
+        open: { title: "Wash towels", details: "Open details", date, completedAt: null },
+        later: { title: "Wash aprons", details: "Later open details", date: decodeTaskDate("2026-11-05"), completedAt: null },
+        doneLater: { title: "Wash blankets", details: "Later details", date: decodeTaskDate("2026-11-02"), completedAt: Timestamp.fromDate(new Date("2026-11-03T12:00:00Z")) },
+        doneEarlier: { title: "Wash sheets", details: "Earlier details", date: decodeTaskDate("2026-11-01"), completedAt: Timestamp.fromDate(new Date("2026-11-02T12:00:00Z")) },
+      }, repeatingTasks: {
+        repeat: {
+          title: "Wash clothes", details: "Repeating details", schedule: {
+            nextDate: date, anchorDate: date, interval: 1, intervalUnit: "Days",
+          }, scheduleEditedAt: Timestamp.now()
+        },
+      }
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
@@ -1010,15 +1107,17 @@ it("mixes search results by status and task date and opens each kind in its edit
 
 it("orders search matches by status, date, then title without relevance ranking", () => {
   const date = decodeTaskDate("2026-11-04");
-  const data: UserData = { tasks: {
-    done: { title: "cat cat cat", details: "", date, completedAt: Timestamp.now() },
-    partial: { title: "caterpillar", details: "", date, completedAt: null },
-    details: { title: "Details", details: "cat", date, completedAt: null },
-    later: { title: "Cat zebra", details: "", date: decodeTaskDate("2026-11-05"), completedAt: null },
-    zebra: { title: "Cat zebra", details: "", date, completedAt: null },
-    alpha: { title: "Cat alpha", details: "", date, completedAt: null },
-    more: { title: "Cat cat", details: "", date, completedAt: null },
-  }, repeatingTasks: {} };
+  const data: UserData = {
+    tasks: {
+      done: { title: "cat cat cat", details: "", date, completedAt: Timestamp.now() },
+      partial: { title: "caterpillar", details: "", date, completedAt: null },
+      details: { title: "Details", details: "cat", date, completedAt: null },
+      later: { title: "Cat zebra", details: "", date: decodeTaskDate("2026-11-05"), completedAt: null },
+      zebra: { title: "Cat zebra", details: "", date, completedAt: null },
+      alpha: { title: "Cat alpha", details: "", date, completedAt: null },
+      more: { title: "Cat cat", details: "", date, completedAt: null },
+    }, repeatingTasks: {}
+  };
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
     onData(data);
     return vi.fn();
@@ -1037,15 +1136,19 @@ it("orders search matches by status, date, then title without relevance ranking"
 it("finds detail-only matches in open, completed, and repeating tasks", () => {
   const date = decodeTaskDate("2026-11-04");
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
-    onData({ tasks: {
-      open: { title: "Groceries", details: "Buy café beans", date, completedAt: null },
-      completed: { title: "Shopping", details: "Bought café beans", date, completedAt: Timestamp.now() },
-      unrelated: { title: "Laundry", details: "Wash sheets", date, completedAt: null },
-    }, repeatingTasks: {
-      repeat: { title: "Subscription", details: "Order café beans", schedule: {
-        nextDate: date, anchorDate: date, interval: 1, intervalUnit: "Months",
-      }, scheduleEditedAt: Timestamp.now() },
-    } });
+    onData({
+      tasks: {
+        open: { title: "Groceries", details: "Buy café beans", date, completedAt: null },
+        completed: { title: "Shopping", details: "Bought café beans", date, completedAt: Timestamp.now() },
+        unrelated: { title: "Laundry", details: "Wash sheets", date, completedAt: null },
+      }, repeatingTasks: {
+        repeat: {
+          title: "Subscription", details: "Order café beans", schedule: {
+            nextDate: date, anchorDate: date, interval: 1, intervalUnit: "Months",
+          }, scheduleEditedAt: Timestamp.now()
+        },
+      }
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
@@ -1085,15 +1188,19 @@ it("refreshes task, repeating, and completed date labels and the horizon across 
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59));
   vi.mocked(subscribeUserData).mockImplementation((_userId, receive) => {
-    receive({ tasks: {
-      task: { title: "Task", details: "", date: decodeTaskDate("2026-12-31"), completedAt: null },
-      older: { title: "Older", details: "", date: decodeTaskDate("2026-12-20"), completedAt: null },
-      completed: { title: "Done", details: "", date: decodeTaskDate("2026-12-31"), completedAt: Timestamp.now() },
-    }, repeatingTasks: {
-      yearly: { title: "Yearly", details: "", scheduleEditedAt: Timestamp.now(), schedule: {
-        nextDate: decodeTaskDate("2027-01-01"), anchorDate: decodeTaskDate("2027-01-01"), interval: 1, intervalUnit: "Years",
-      } },
-    } });
+    receive({
+      tasks: {
+        task: { title: "Task", details: "", date: decodeTaskDate("2026-12-31"), completedAt: null },
+        older: { title: "Older", details: "", date: decodeTaskDate("2026-12-20"), completedAt: null },
+        completed: { title: "Done", details: "", date: decodeTaskDate("2026-12-31"), completedAt: Timestamp.now() },
+      }, repeatingTasks: {
+        yearly: {
+          title: "Yearly", details: "", scheduleEditedAt: Timestamp.now(), schedule: {
+            nextDate: decodeTaskDate("2027-01-01"), anchorDate: decodeTaskDate("2027-01-01"), interval: 1, intervalUnit: "Years",
+          }
+        },
+      }
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);
@@ -1124,13 +1231,17 @@ it("refreshes task, repeating, and completed date labels and the horizon across 
 it.each(["creator", "task", "repeat"])("refreshes the %s date limit after suspension without replacing its draft", (editor) => {
   vi.useFakeTimers();
   vi.mocked(subscribeUserData).mockImplementation((_userId, receive) => {
-    receive({ tasks: {
-      task: { title: "Task", details: "", date: decodeTaskDate("2026-11-04"), completedAt: null },
-    }, repeatingTasks: {
-      yearly: { title: "Yearly", details: "", scheduleEditedAt: Timestamp.now(), schedule: {
-        nextDate: decodeTaskDate("2026-11-04"), anchorDate: decodeTaskDate("2026-11-04"), interval: 1, intervalUnit: "Years",
-      } },
-    } });
+    receive({
+      tasks: {
+        task: { title: "Task", details: "", date: decodeTaskDate("2026-11-04"), completedAt: null },
+      }, repeatingTasks: {
+        yearly: {
+          title: "Yearly", details: "", scheduleEditedAt: Timestamp.now(), schedule: {
+            nextDate: decodeTaskDate("2026-11-04"), anchorDate: decodeTaskDate("2026-11-04"), interval: 1, intervalUnit: "Years",
+          }
+        },
+      }
+    });
     return vi.fn();
   });
   dispose = render(() => <App />, document.body);

@@ -76,7 +76,8 @@ it.each([
   ["title", "Buy bread "],
   ["details", "New details"],
   ["date", ""],
-])("ignores Escape after changing %s and allows it after reverting", (name, changedValue) => {
+])("prompts on Escape after changing %s and skips the prompt after reverting", (name, changedValue) => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const onBack = vi.fn();
   const showNotice = vi.fn();
   dispose = render(() => <TaskEditor
@@ -92,7 +93,8 @@ it.each([
   field.dispatchEvent(new Event("input", { bubbles: true }));
   const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
   field.dispatchEvent(escape);
-  expect(escape.defaultPrevented).toBe(false);
+  expect(escape.defaultPrevented).toBe(true);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Discard changes?");
   expect(onBack).not.toHaveBeenCalled();
   expect(field.value).toBe(changedValue);
 
@@ -102,6 +104,7 @@ it.each([
   field.dispatchEvent(revertedEscape);
   expect(revertedEscape.defaultPrevented).toBe(true);
   expect(onBack).toHaveBeenCalledOnce();
+  expect(confirm).toHaveBeenCalledTimes(1);
   expect(setTaskTitle).not.toHaveBeenCalled();
   expect(setTaskDetails).not.toHaveBeenCalled();
   expect(setTaskDate).not.toHaveBeenCalled();

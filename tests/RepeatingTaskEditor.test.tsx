@@ -30,7 +30,8 @@ it.each([
   ["nextDate", ""],
   ["interval", ""],
   ["intervalUnit", "Weeks"],
-])("ignores Escape after changing %s and allows it after reverting", (name, changedValue) => {
+])("prompts on Escape after changing %s and skips the prompt after reverting", (name, changedValue) => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const onBack = vi.fn();
   const showNotice = vi.fn();
   dispose = render(() => <RepeatingTaskEditor
@@ -52,12 +53,14 @@ it.each([
   field.value = changedValue!;
   field.dispatchEvent(new Event(changeEvent, { bubbles: true }));
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("Discard changes?");
   expect(onBack).not.toHaveBeenCalled();
 
   field.value = initialValue;
   field.dispatchEvent(new Event(changeEvent, { bubbles: true }));
   field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(onBack).toHaveBeenCalledOnce();
+  expect(confirm).toHaveBeenCalledTimes(1);
   expect(setRepeatingTaskTitle).not.toHaveBeenCalled();
   expect(setRepeatingTaskDetails).not.toHaveBeenCalled();
   expect(setRepeatingTaskSchedule).not.toHaveBeenCalled();
