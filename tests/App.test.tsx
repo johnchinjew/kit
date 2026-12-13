@@ -379,6 +379,11 @@ it.each(["Schedule", "Open", "Completed", "Search"])("opens a new draft with n f
   expect(createTask).not.toHaveBeenCalled();
 
   [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!.click();
+  if (mode === "Search") {
+    const search = document.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+    expect(search.value).toBe("");
+    expect(document.activeElement).not.toBe(search);
+  }
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
   expect(document.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("");
 });
@@ -994,7 +999,7 @@ it("hides search results until a phrase is entered and hides them again when cle
   }
 });
 
-it("keeps the search input focused while typing and preserves the phrase across an editor visit", () => {
+it("keeps focus while typing and restores the search phrase without refocusing after editing", () => {
   vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
     onData({
       tasks: {
@@ -1006,7 +1011,6 @@ it("keeps the search input focused while typing and preserves the phrase across 
   dispose = render(() => <App />, document.body);
   document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
   const input = document.querySelector<HTMLInputElement>('[aria-label="Search"]')!;
-  input.focus();
   for (const searchPhrase of ["L", "La", "Lau"]) {
     input.value = searchPhrase;
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1016,7 +1020,9 @@ it("keeps the search input focused while typing and preserves the phrase across 
   }
   document.querySelector<HTMLButtonElement>("li button")!.click();
   document.querySelector<HTMLButtonElement>('[aria-label="Save"]')!.click();
-  expect(document.querySelector<HTMLInputElement>('[aria-label="Search"]')!.value).toBe("Lau");
+  const restoredInput = document.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+  expect(restoredInput.value).toBe("Lau");
+  expect(document.activeElement).not.toBe(restoredInput);
   expect(document.querySelector('[aria-label="List selector"]')).toBeNull();
 });
 

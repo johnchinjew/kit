@@ -235,6 +235,13 @@ function List(props: {
   setView: (view: View) => void;
   openTaskCreator: () => void;
 }) {
+  let searchInput!: HTMLInputElement;
+
+  function openSearch() {
+    props.setSearchPhrase("");
+    searchInput.focus();
+  }
+
   onMount(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (props.searchPhrase !== undefined && isBackShortcut(event)) {
@@ -242,7 +249,7 @@ function List(props: {
         props.setSearchPhrase(undefined);
       } else if (props.searchPhrase === undefined && isSearchShortcut(event)) {
         event.preventDefault();
-        props.setSearchPhrase("");
+        openSearch();
       } else if (isCreateTaskShortcut(event)) {
         event.preventDefault();
         props.openTaskCreator();
@@ -261,10 +268,11 @@ function List(props: {
           photoUrl={props.photoUrl}
           signOut={props.signOut}
           setListMode={props.setListMode}
-          openSearch={() => props.setSearchPhrase("")}
+          openSearch={openSearch}
         />
       }>
         <SearchBar
+          ref={(element) => { searchInput = element; }}
           searchPhrase={props.searchPhrase ?? ""}
           setSearchPhrase={props.setSearchPhrase}
           closeSearch={() => props.setSearchPhrase(undefined)}
@@ -410,19 +418,16 @@ type SearchRow =
   | { type: "CompletedTask"; taskId: string; title: string; details: string; date: TaskDate; completedAt: Timestamp; };
 
 function SearchBar(props: {
+  ref: (element: HTMLInputElement) => void;
   searchPhrase: string;
   setSearchPhrase: (searchPhrase: string) => void;
   closeSearch: () => void;
 }) {
-  let input!: HTMLInputElement;
-
-  onMount(() => input.focus());
-
   return (
     <header class="p-4 mx-auto w-full max-w-lg">
       <div role="search" class="relative">
         <input
-          ref={input}
+          ref={props.ref}
           type="text"
           aria-label="Search"
           placeholder="Search"
