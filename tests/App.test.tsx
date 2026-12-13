@@ -38,6 +38,7 @@ let dispose: (() => void) | undefined;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("IntersectionObserver", vi.fn(class {
     observe = vi.fn();
     disconnect = vi.fn();
@@ -349,6 +350,68 @@ it("discards an open task draft when the signed-in user changes", () => {
   expect(document.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("");
   document.querySelector<HTMLButtonElement>('[aria-label="Save"]')!.click();
   expect(createTask).toHaveBeenCalledExactlyOnceWith("bob", expect.any(String), "", "", "2026-11-04");
+});
+
+it.each(["Schedule", "Open", "Completed", "Search"])("restores the scroll position of %s when returning from an editor", (mode) => {
+  vi.mocked(subscribeUserData).mockImplementation((_userId, receive) => {
+    const completedAt = mode === "Completed" ? Timestamp.now() : null;
+    const task = { title: "Laundry", details: "", date: decodeTaskDate("2026-11-04"), completedAt };
+    receive({ tasks: { task }, repeatingTasks: {} });
+    return vi.fn();
+  });
+  dispose = render(() => <App />, document.body);
+  if (mode === "Search") {
+    document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+    input.value = "Laundry";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  } else {
+    const select = document.querySelector<HTMLSelectElement>('[aria-label="List selector"]')!;
+    select.value = mode;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  expect(window.scrollTo).not.toHaveBeenCalled();
+
+  vi.stubGlobal("scrollY", 640);
+  document.querySelector<HTMLButtonElement>("li button")!.click();
+  vi.stubGlobal("scrollY", 0);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 640);
+});
+
+it("restores the Schedule scroll position when returning from the repeating task editor", () => {
+  vi.mocked(subscribeUserData).mockImplementation((_userId, receive) => {
+    const nextDate = decodeTaskDate("2026-11-05");
+    receive({
+      tasks: {},
+      repeatingTasks: {
+        daily: {
+          title: "Water plants", details: "",
+          schedule: { nextDate, anchorDate: nextDate, interval: 1, intervalUnit: "Days" },
+          scheduleEditedAt: Timestamp.now(),
+        },
+      },
+    });
+    return vi.fn();
+  });
+  dispose = render(() => <App />, document.body);
+
+  vi.stubGlobal("scrollY", 640);
+  document.querySelector<HTMLButtonElement>("li:last-child button")!.click();
+  expect(document.querySelector('[name="intervalUnit"]')).not.toBeNull();
+  vi.stubGlobal("scrollY", 0);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 640);
+});
+
+it("restores the list scroll position when leaving the task creator", () => {
+  vi.mocked(subscribeUserData).mockReturnValue(vi.fn());
+  dispose = render(() => <App />, document.body);
+  vi.stubGlobal("scrollY", 320);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+  vi.stubGlobal("scrollY", 0);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 320);
 });
 
 it.each(["Schedule", "Open", "Completed", "Search"])("opens a new draft with n from %s without resetting an existing draft", (mode) => {

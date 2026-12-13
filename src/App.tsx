@@ -98,6 +98,19 @@ function AppSignedIn(props: {
   const [searchPhrase, setSearchPhrase] = createSignal<string>();
   const [userData, setUserData] = createSignal<UserData>(emptyUserData());
 
+  // Used to restore scroll position when returning to list
+  let listScrollY = 0;
+
+  function setViewFromList(nextView: View) {
+    listScrollY = window.scrollY;
+    setView(nextView);
+  }
+
+  function returnToList() {
+    setView({ type: "List" });
+    window.scrollTo(0, listScrollY);
+  }
+
   createEffect(() => {
     setUserData(emptyUserData());
 
@@ -133,9 +146,9 @@ function AppSignedIn(props: {
       // Close the editor if the item was deleted.
       const current = view();
       if (current.type === "TaskEditor" && userData().tasks[current.taskId] && !data.tasks[current.taskId])
-        setView({ type: "List" });
+        returnToList();
       if (current.type === "RepeatingTaskEditor" && userData().repeatingTasks[current.repeatingTaskId] && !data.repeatingTasks[current.repeatingTaskId])
-        setView({ type: "List" });
+        returnToList();
 
       setUserData(data);
 
@@ -179,8 +192,8 @@ function AppSignedIn(props: {
                   setListMode={setListMode}
                   setShowMore={setShowMore}
                   setSearchPhrase={setSearchPhrase}
-                  setView={setView}
-                  openTaskCreator={() => setView({ type: "TaskCreator" })}
+                  setViewFromList={setViewFromList}
+                  openTaskCreator={() => setViewFromList({ type: "TaskCreator" })}
                 />
               );
             case "TaskCreator":
@@ -188,7 +201,7 @@ function AppSignedIn(props: {
                 <TaskCreator
                   session={props.session}
                   showNotice={props.showNotice}
-                  onBack={() => setView({ type: "List" })}
+                  onBack={returnToList}
                 />
               );
             case "TaskEditor":
@@ -199,7 +212,7 @@ function AppSignedIn(props: {
                     userData={userData()}
                     session={props.session}
                     showNotice={props.showNotice}
-                    onBack={() => setView({ type: "List" })}
+                    onBack={returnToList}
                   />
                 </Show>
               );
@@ -211,7 +224,7 @@ function AppSignedIn(props: {
                     userData={userData()}
                     session={props.session}
                     showNotice={props.showNotice}
-                    onBack={() => setView({ type: "List" })}
+                    onBack={returnToList}
                   />
                 </Show>
               );
@@ -232,7 +245,7 @@ function List(props: {
   setListMode: (mode: ListMode) => void;
   setShowMore: (showMore: boolean) => void;
   setSearchPhrase: (searchPhrase: string | undefined) => void;
-  setView: (view: View) => void;
+  setViewFromList: (view: View) => void;
   openTaskCreator: () => void;
 }) {
   let searchInput!: HTMLInputElement;
@@ -283,7 +296,7 @@ function List(props: {
           <SearchList
             userData={props.userData}
             searchPhrase={props.searchPhrase ?? ""}
-            setView={props.setView}
+            setViewFromList={props.setViewFromList}
           />
         </Match>
         <Match when={props.listMode === "Schedule"}>
@@ -293,16 +306,16 @@ function List(props: {
             userData={props.userData}
             showMore={props.showMore}
             setShowMore={props.setShowMore}
-            setView={props.setView}
+            setViewFromList={props.setViewFromList}
           />
         </Match>
         <Match when={props.listMode === "Open"}>
           {/* Keep ActionBar first to ensure TAB reaches the ActionBar before any list rows. */}
           <ActionBar openTaskCreator={props.openTaskCreator} />
-          <OpenList userData={props.userData} setView={props.setView} />
+          <OpenList userData={props.userData} setViewFromList={props.setViewFromList} />
         </Match>
         <Match when={props.listMode === "Completed"}>
-          <CompletedList userData={props.userData} setView={props.setView} />
+          <CompletedList userData={props.userData} setViewFromList={props.setViewFromList} />
         </Match>
       </Switch>
     </div>
@@ -451,7 +464,7 @@ function SearchBar(props: {
 function SearchList(props: {
   userData: UserData;
   searchPhrase: string;
-  setView: (view: View) => void;
+  setViewFromList: (view: View) => void;
 }) {
   return (
     <main class="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] mx-auto w-full max-w-lg">
@@ -466,7 +479,7 @@ function SearchList(props: {
                       title={row.title}
                       details={row.details}
                       date={row.date}
-                      onClick={() => props.setView({ type: "TaskEditor", taskId: row.taskId })}
+                      onClick={() => props.setViewFromList({ type: "TaskEditor", taskId: row.taskId })}
                     />
                   </li>
                 );
@@ -477,7 +490,7 @@ function SearchList(props: {
                       title={row.title}
                       details={row.details}
                       date={row.date}
-                      onClick={() => props.setView({ type: "RepeatingTaskEditor", repeatingTaskId: row.repeatingTaskId })}
+                      onClick={() => props.setViewFromList({ type: "RepeatingTaskEditor", repeatingTaskId: row.repeatingTaskId })}
                     />
                   </li>
                 );
@@ -487,7 +500,7 @@ function SearchList(props: {
                     <CompletedTaskRow
                       title={row.title}
                       completedAt={row.completedAt}
-                      onClick={() => props.setView({ type: "TaskEditor", taskId: row.taskId })}
+                      onClick={() => props.setViewFromList({ type: "TaskEditor", taskId: row.taskId })}
                     />
                   </li>
                 );
@@ -541,7 +554,7 @@ function ScheduleList(props: {
   userData: UserData;
   showMore: boolean;
   setShowMore: (showMore: boolean) => void;
-  setView: (view: View) => void;
+  setViewFromList: (view: View) => void;
 }) {
   const today = useContext(TodayContext);
   const endDate = () => props.showMore ? taskDateOneYearAfter(today()) : taskDateOneMonthAfter(today());
@@ -556,14 +569,14 @@ function ScheduleList(props: {
                   title={row.title}
                   details={row.details}
                   date={row.date}
-                  onClick={() => props.setView({ type: "TaskEditor", taskId: row.taskId })}
+                  onClick={() => props.setViewFromList({ type: "TaskEditor", taskId: row.taskId })}
                 />
               ) : (
                 <RepeatingTaskRow
                   title={row.title}
                   details={row.details}
                   date={row.date}
-                  onClick={() => props.setView({ type: "RepeatingTaskEditor", repeatingTaskId: row.repeatingTaskId })}
+                  onClick={() => props.setViewFromList({ type: "RepeatingTaskEditor", repeatingTaskId: row.repeatingTaskId })}
                 />
               )}
             </li>
@@ -626,7 +639,7 @@ type OpenRow =
 
 function OpenList(props: {
   userData: UserData;
-  setView: (view: View) => void;
+  setViewFromList: (view: View) => void;
 }) {
   return (
     <main class="px-4 mx-auto w-full max-w-lg">
@@ -639,14 +652,14 @@ function OpenList(props: {
                   title={row.title}
                   details={row.details}
                   date={row.date}
-                  onClick={() => props.setView({ type: "TaskEditor", taskId: row.taskId })}
+                  onClick={() => props.setViewFromList({ type: "TaskEditor", taskId: row.taskId })}
                 />
               ) : (
                 <RepeatingTaskRow
                   title={row.title}
                   details={row.details}
                   date={row.date}
-                  onClick={() => props.setView({ type: "RepeatingTaskEditor", repeatingTaskId: row.repeatingTaskId })}
+                  onClick={() => props.setViewFromList({ type: "RepeatingTaskEditor", repeatingTaskId: row.repeatingTaskId })}
                 />
               )}
             </li>
@@ -687,7 +700,7 @@ type CompletedRow = { taskId: string; title: string; completedAt: Timestamp; };
 
 function CompletedList(props: {
   userData: UserData;
-  setView: (view: View) => void;
+  setViewFromList: (view: View) => void;
 }) {
   return (
     <main class="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] mx-auto w-full max-w-lg">
@@ -699,7 +712,7 @@ function CompletedList(props: {
               <CompletedTaskRow
                 title={row.title}
                 completedAt={row.completedAt}
-                onClick={() => props.setView({ type: "TaskEditor", taskId: row.taskId })}
+                onClick={() => props.setViewFromList({ type: "TaskEditor", taskId: row.taskId })}
               />
             </li>
           )}
