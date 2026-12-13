@@ -4,6 +4,7 @@ import {
   formatTaskDate,
   taskDateFromDate,
   taskDateFromUtcDate,
+  taskDateOneMonthAfter,
   taskDateOneYearAfter,
   taskDateToday,
   utcDateFromTaskDate,
@@ -12,6 +13,14 @@ import {
 import type { Task } from "../src/task";
 import { setTaskDate } from "../src/userData";
 import type { RepeatingTask } from "../src/repeatingTask";
+
+it.each([
+  ["2026-01-31", "2026-02-28"],
+  ["2028-01-31", "2028-02-29"],
+  ["2026-12-31", "2027-01-31"],
+])("limits one month after %s to %s", (date, expected) => {
+  expect(taskDateOneMonthAfter(decodeTaskDate(date))).toBe(expected);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

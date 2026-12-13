@@ -1184,6 +1184,49 @@ it("shows a missing-date alert and prevents saving", () => {
   expect(createTask).not.toHaveBeenCalled();
 });
 
+it("only offers Show more when the year contains additional schedule rows", () => {
+  let receive: (data: UserData) => void = () => { };
+  vi.mocked(subscribeUserData).mockImplementation((_userId, onData) => {
+    receive = onData;
+    return vi.fn();
+  });
+  dispose = render(() => <App />, document.body);
+  const main = document.querySelector("main")!;
+  expect(main.textContent).not.toContain("Show more");
+
+  const task = { title: "Task", details: "", date: decodeTaskDate("2026-12-04"), completedAt: null };
+  receive({ tasks: { task }, repeatingTasks: {} });
+  expect(main.textContent).not.toContain("Show more");
+
+  const nextDate = decodeTaskDate("2026-11-05");
+  const yearly = {
+    title: "Annual", details: "", scheduleEditedAt: Timestamp.now(),
+    schedule: { nextDate, anchorDate: nextDate, interval: 1, intervalUnit: "Years" as const },
+  };
+  receive({ tasks: {}, repeatingTasks: { yearly } });
+  expect(main.textContent).not.toContain("Show more");
+  receive({ tasks: {}, repeatingTasks: {
+    monthly: { ...yearly, schedule: { ...yearly.schedule, intervalUnit: "Months" } },
+  } });
+  expect(main.textContent).toContain("Show more");
+});
+
+it("keeps a later task visible after returning from its editor", () => {
+  vi.mocked(subscribeUserData).mockImplementation((_userId, receive) => {
+    const task = { title: "Later", details: "", date: decodeTaskDate("2026-12-05"), completedAt: null };
+    receive({ tasks: { task }, repeatingTasks: {} });
+    return vi.fn();
+  });
+  dispose = render(() => <App />, document.body);
+  expect(document.querySelector("li")).toBeNull();
+  document.querySelector<HTMLButtonElement>("main button")!.click();
+  document.querySelector<HTMLButtonElement>("li button")!.click();
+  expect(document.querySelector<HTMLInputElement>('[name="title"]')!.value).toBe("Later");
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(document.querySelector("li")?.textContent).toContain("Later");
+  expect(document.querySelector("main")?.textContent).toContain("Show less");
+});
+
 it("refreshes task, repeating, and completed date labels and the horizon across year rollover", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59));
@@ -1191,12 +1234,13 @@ it("refreshes task, repeating, and completed date labels and the horizon across 
     receive({
       tasks: {
         task: { title: "Task", details: "", date: decodeTaskDate("2026-12-31"), completedAt: null },
+        later: { title: "Later", details: "", date: decodeTaskDate("2027-02-02"), completedAt: null },
         older: { title: "Older", details: "", date: decodeTaskDate("2026-12-20"), completedAt: null },
         completed: { title: "Done", details: "", date: decodeTaskDate("2026-12-31"), completedAt: Timestamp.now() },
       }, repeatingTasks: {
-        yearly: {
-          title: "Yearly", details: "", scheduleEditedAt: Timestamp.now(), schedule: {
-            nextDate: decodeTaskDate("2027-01-01"), anchorDate: decodeTaskDate("2027-01-01"), interval: 1, intervalUnit: "Years",
+        monthly: {
+          title: "Monthly", details: "", scheduleEditedAt: Timestamp.now(), schedule: {
+            nextDate: decodeTaskDate("2027-01-01"), anchorDate: decodeTaskDate("2027-01-01"), interval: 1, intervalUnit: "Months",
           }
         },
       }
@@ -1207,13 +1251,20 @@ it("refreshes task, repeating, and completed date labels and the horizon across 
   const times = () => [...document.querySelectorAll("time")].map((time) => time.textContent);
   expect(times()).toContain("Today");
   expect(times()).toContain("Tomorrow");
-  expect(document.querySelector('time[datetime="2028-01-01"]')).toBeNull();
+  expect(document.querySelector('time[datetime="2027-02-01"]')).toBeNull();
+  expect(times()).toHaveLength(3);
+  const toggle = [...document.querySelectorAll<HTMLButtonElement>("main button")].find(button => button.textContent === "Show more")!;
+  toggle.click();
+  expect(document.querySelector('time[datetime="2027-02-02"]')).not.toBeNull();
+  expect(document.querySelector('time[datetime="2027-12-01"]')).not.toBeNull();
+  toggle.click();
+  expect(times()).toHaveLength(3);
   const olderLabel = document.querySelector('time[datetime="2026-12-20"]')!.textContent;
 
   vi.advanceTimersByTime(2_000);
   expect(times()).toContain("Yesterday");
   expect(times()).toContain("Today");
-  expect(document.querySelector('time[datetime="2028-01-01"]')).not.toBeNull();
+  expect(document.querySelector('time[datetime="2027-02-01"]')).not.toBeNull();
   expect(document.querySelector('time[datetime="2026-12-20"]')!.textContent).not.toBe(olderLabel);
   const row = document.querySelector("li");
   vi.advanceTimersByTime(2_000);

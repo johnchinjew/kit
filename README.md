@@ -28,7 +28,8 @@ Client -> Cloudflare -> Firebase Hosting
 
 Supported feature set:
 
-- Schedule list: all incomplete tasks and 1 year of occurrences for all repeating tasks, ordered by date.
+- Schedule list: incomplete tasks and occurrences of repeating tasks that have a date within 1 month from today, ordered
+  by date. Past tasks are included at the top. Optionally show up to 1 year ahead instead.
 - Open list: all incomplete tasks, ordered by date. Each repeating task appears only once on its next occurrence date.
 - Completed list: all completed tasks, ordered by completion date. Tasks are deleted 400 days after completion.
 - Task: title, details, date. Can be completed, reopened, and deleted. A task created from a repeating task retains a

@@ -35,6 +35,14 @@ export function taskDateFromDate(date: Date): TaskDate {
   return decodeTaskDate(`${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`);
 }
 
+export function taskDateOneMonthAfter(date: TaskDate): TaskDate {
+  const endDate = utcDateFromTaskDate(date);
+  const endDay = endDate.getUTCDate();
+  endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+  if (endDate.getUTCDate() !== endDay) endDate.setUTCDate(0);
+  return taskDateFromUtcDate(endDate);
+}
+
 export function taskDateOneYearAfter(date: TaskDate): TaskDate {
   const endDate = utcDateFromTaskDate(date);
   const endMonth = endDate.getUTCMonth();

@@ -22,11 +22,12 @@ import TextButton from "./components/TextButton";
 import BottomBar from "./components/BottomBar";
 import Notice from "./components/Notice";
 import type { Timestamp } from "firebase/firestore";
-import { occurrenceDates } from "./repeatingTask";
+import { nextOccurrenceDate, occurrenceDates } from "./repeatingTask";
 import {
   TodayContext,
   formatTaskDate,
   taskDateFromDate,
+  taskDateOneMonthAfter,
   taskDateOneYearAfter,
   taskDateToday,
   type TaskDate
@@ -93,6 +94,7 @@ function AppSignedIn(props: {
   const [today, setToday] = createSignal(taskDateToday());
   const [view, setView] = createSignal<View>({ type: "List" });
   const [listMode, setListMode] = createSignal<ListMode>("Schedule");
+  const [showMore, setShowMore] = createSignal(false);
   const [searchPhrase, setSearchPhrase] = createSignal<string>();
   const [userData, setUserData] = createSignal<UserData>(emptyUserData());
 
@@ -170,10 +172,12 @@ function AppSignedIn(props: {
                 <List
                   userData={userData()}
                   listMode={listMode()}
+                  showMore={showMore()}
                   searchPhrase={searchPhrase()}
                   photoUrl={props.session.user.photoUrl}
                   signOut={props.signOut}
                   setListMode={setListMode}
+                  setShowMore={setShowMore}
                   setSearchPhrase={setSearchPhrase}
                   setView={setView}
                   openTaskCreator={() => setView({ type: "TaskCreator" })}
@@ -221,10 +225,12 @@ function AppSignedIn(props: {
 function List(props: {
   userData: UserData;
   listMode: ListMode;
+  showMore: boolean;
   searchPhrase: string | undefined;
   photoUrl: string | null;
   signOut: () => void;
   setListMode: (mode: ListMode) => void;
+  setShowMore: (showMore: boolean) => void;
   setSearchPhrase: (searchPhrase: string | undefined) => void;
   setView: (view: View) => void;
   openTaskCreator: () => void;
@@ -275,7 +281,12 @@ function List(props: {
         <Match when={props.listMode === "Schedule"}>
           {/* Keep ActionBar first to ensure TAB reaches the ActionBar before any list rows. */}
           <ActionBar openTaskCreator={props.openTaskCreator} />
-          <ScheduleList userData={props.userData} setView={props.setView} />
+          <ScheduleList
+            userData={props.userData}
+            showMore={props.showMore}
+            setShowMore={props.setShowMore}
+            setView={props.setView}
+          />
         </Match>
         <Match when={props.listMode === "Open"}>
           {/* Keep ActionBar first to ensure TAB reaches the ActionBar before any list rows. */}
@@ -523,13 +534,16 @@ type ScheduleRow =
 
 function ScheduleList(props: {
   userData: UserData;
+  showMore: boolean;
+  setShowMore: (showMore: boolean) => void;
   setView: (view: View) => void;
 }) {
   const today = useContext(TodayContext);
+  const endDate = () => props.showMore ? taskDateOneYearAfter(today()) : taskDateOneMonthAfter(today());
   return (
     <main class="px-4 mx-auto w-full max-w-lg">
       <ul role="list" class="divide-y divide-border px-4">
-        <For each={scheduleRows(props.userData, today())}>
+        <For each={scheduleRows(props.userData, endDate())}>
           {(row) => (
             <li class="py-4 first:pt-0 last:pb-0">
               {row.type === "Task" ? (
@@ -551,20 +565,43 @@ function ScheduleList(props: {
           )}
         </For>
       </ul>
+      <Show when={hasScheduleRowsBeyondOneMonthAndWithinOneYear(props.userData, today())}>
+        <div class="flex justify-center">
+          <TextButton variant="subtle" onClick={() => props.setShowMore(!props.showMore)}>
+            {props.showMore ? "Show less" : "Show more"}
+          </TextButton>
+        </div>
+      </Show>
     </main>
   );
 }
 
-function scheduleRows(data: UserData, today: TaskDate): ScheduleRow[] {
+function hasScheduleRowsBeyondOneMonthAndWithinOneYear(data: UserData, today: TaskDate): boolean {
+  const monthEnd = taskDateOneMonthAfter(today);
+  const yearEnd = taskDateOneYearAfter(today);
+  for (const task of Object.values(data.tasks)) {
+    if (task.completedAt === null && task.date > monthEnd && task.date <= yearEnd) return true;
+  }
+  for (const { schedule } of Object.values(data.repeatingTasks)) {
+    let date = schedule.nextDate;
+    while (date <= monthEnd) {
+      date = nextOccurrenceDate({ ...schedule, nextDate: date });
+    }
+    if (date <= yearEnd) return true;
+  }
+  return false;
+}
+
+function scheduleRows(data: UserData, endDate: TaskDate): ScheduleRow[] {
   const taskRows: ScheduleRow[] = Object.entries(data.tasks)
     .flatMap(([taskId, task]) =>
-      task.completedAt === null
+      task.completedAt === null && task.date <= endDate
         ? [{ type: "Task", taskId, title: task.title, details: task.details, date: task.date }]
         : []
     );
   const repeatingTaskRows: ScheduleRow[] = Object.entries(data.repeatingTasks)
     .flatMap(([repeatingTaskId, repeatingTask]) =>
-      occurrenceDates(repeatingTask.schedule, taskDateOneYearAfter(today))
+      occurrenceDates(repeatingTask.schedule, endDate)
         .map((date) => ({ type: "RepeatingTask", repeatingTaskId, title: repeatingTask.title, details: repeatingTask.details, date }))
     );
   // Order tasks by date.
