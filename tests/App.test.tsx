@@ -88,6 +88,7 @@ it("shows a synchronized list selector after the header scrolls away and hides i
   sticky.value = "Completed";
   sticky.dispatchEvent(new Event("change", { bubbles: true }));
   expect(original.value).toBe("Completed");
+  expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
   expect(document.querySelector("main")!.textContent).toContain("Tasks are automatically deleted one year after completion.");
 
   onIntersection([{ isIntersecting: true, boundingClientRect: { bottom: 64 } } as IntersectionObserverEntry], observer);
@@ -370,7 +371,7 @@ it.each(["Schedule", "Open", "Completed", "Search"])("restores the scroll positi
     select.value = mode;
     select.dispatchEvent(new Event("change", { bubbles: true }));
   }
-  expect(window.scrollTo).not.toHaveBeenCalled();
+  vi.mocked(window.scrollTo).mockClear();
 
   vi.stubGlobal("scrollY", 640);
   document.querySelector<HTMLButtonElement>("li button")!.click();

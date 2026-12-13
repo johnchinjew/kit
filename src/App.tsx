@@ -380,8 +380,10 @@ function ListModeSelector(props: {
       value={props.listMode}
       onChange={(event) => {
         const mode = event.currentTarget.value;
+        if (mode === props.listMode) return;
         if (mode === "Schedule" || mode === "Open" || mode === "Completed") {
           props.setListMode(mode);
+          window.scrollTo(0, 0);
         }
       }}
     >
